@@ -37,7 +37,7 @@ namespace httpvo::simd
 
         operator mask_t(void) const noexcept
         {
-            return _mm256_movemask_epi8(v);
+            return to_bitmask();
         }
 
         template<int A=0, int B=0>

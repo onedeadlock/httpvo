@@ -154,35 +154,11 @@ namespace httpvo::Implementation
         return is_protocol<T>(LD << 8) & is_expected_minor_version(LD >> 56, out);
     }
 
-    inline std::size_t _offset_of_non_tchar(const u8_t * const b, const std::size_t i, const std::size_t len)
+    inline std::size_t _find_of_non_tchar(const u8_t * const b, const std::size_t i, const std::size_t len)
     {
         std::size_t j = i;
         for (; j < len and TCHAR_LUT[b[j]] == 3; j++) pass();
         return j;
-    }
-
-    inline std::size_t _offset_of_non_tchar_mask(const u8_t * const b, const mask_t mask)
-    {
-        for (mask_t m = mask; m; m = bits::clear_least_set_bit(m))
-        {
-            const std::size_t offset = simdv<>::countzero_bitmask(m);
-            if (TCHAR_LUT[b[offset]] != 3)
-                return offset;
-        }
-        return simdv<>::N;
-    }
-    
-    template<bool ALPHA>
-    inline std::size_t offset_of_non_tchar(const u8_t * const b)
-    {
-        if HTTPVO_CXX17_CONSTEXPR (not setup::no_vectorize)
-        {
-            const mask_t mask = simdv<>(b).fast_not_tchar<ALPHA>().to_bitmask();
-            if HTTPVO_CXX17_LIKELY (mask) // fast pre-check
-                return _offset_of_non_tchar_mask(b, mask);
-            return simdv<>::N;
-        }
-        else return _offset_of_non_tchar(b, 0, simdv<>::N);
     }
 
     template<bool ALPHA>
@@ -190,45 +166,23 @@ namespace httpvo::Implementation
     {
         constexpr int N = simdv<>::N; 
         if (setup::optimize_for_most_case or len < N)
-            return _offset_of_non_tchar(b, 0, len);
-        const u8_t * const stop = b + (len - N);
-        for (const u8_t *p = b; p < stop; p += N)
-        {
-            const std::size_t offset = offset_of_non_tchar<ALPHA>(p);
-            if (offset < N)
-                return offset + size(p, b);
-        }
-        return offset_of_non_tchar<ALPHA>(stop) + (len - N);
+            return _find_of_non_tchar(b, 0, len);
+        return size(simdv<N>::find_non_tchar(b, b + len), b);
     }
 
-    inline std::size_t _offset_of_bad_char_in_value(const u8_t * const b, const std::size_t i, const std::size_t len)
+    inline std::size_t _find_bad_char_in_value(const u8_t * const b, const std::size_t i, const std::size_t len)
     {
         std::size_t j = i;
         for (; j < len and TCHAR_LUT[b[j]]; j++) pass();
         return j;
     }
 
-    inline std::size_t offset_of_bad_char_in_value(const u8_t *const b)
-    {
-        if HTTPVO_CXX17_CONSTEXPR (setup::no_vectorize)
-            return _offset_of_bad_char_in_value(b, 0, simdv<>::N);
-        const mask_t offset = simdv<>(b).is_not_print_char().to_bitmask();
-        return simdv<>::countzero_bitmask(offset);
-    }
-
     inline std::size_t find_bad_char_in_value(const u8_t * const b, const std::size_t i, const std::size_t len)
     {
         constexpr int N = simdv<>::N;
-        if (len < N) return _offset_of_bad_char_in_value(b, i, len);
-
-        const u8_t * const stop = b + (len - N);
-        for (const u8_t *p = b + i; p < stop; p += N)
-        {
-            const std::size_t offset = offset_of_bad_char_in_value(p);
-            if HTTPVO_CXX17_UNLIKELY (offset < N)
-                return size(p, b) + offset;
-        }
-        return offset_of_bad_char_in_value(stop) + (len - N);
+        if (len < N) return _find_bad_char_in_value(b, i, len);
+        const u8_t *p = simdv<N>::find_non_pchar(b + i, b + len);
+        return size(p, b);
     }
 
     template<int N>
@@ -274,15 +228,7 @@ namespace httpvo::Implementation
     template <int N>
     inline const u8_t * _find_request_url_end(const u8_t *b, const u8_t * const end)
     {
-        const u8_t * const stop = end - N;
-        for (; b < stop; b += N)
-        {
-            const std::size_t offset = is_out_of_range<0x21, 0x7e, N>(b);
-            if (offset < N)
-                return b + offset;
-        }
-        const mask_t mask = simd::make_mask<set::inverse>(size(end, stop));
-        return stop + is_out_of_range<0x21, 0x7e, N>(stop, mask);
+        return simdv<N>::find_non_uchar(b, end);
     }
     HTTPVO_STOP_NO_DIAGNOSE_ARRAY_BOUNDS
     
@@ -336,7 +282,7 @@ namespace httpvo::Implementation
             return _find_request_url_end_main<1>(b, p, end, out);
         else
         {
-            if HTTPVO_CXX17_LIKELY (end - p >= N)
+            if HTTPVO_CXX17_LIKELY ((end - p) >= N)
                 return _find_request_url_end_main<N>(b, p, end, out);
             return _find_request_url_end_main<1>(b, p, end, out);
         }

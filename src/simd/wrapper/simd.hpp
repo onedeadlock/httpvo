@@ -75,5 +75,20 @@ namespace httpvo::simd
           using U = typename std::make_unsigned<T>::type;
           return static_cast<U>((1ULL << width) - 1) & static_cast<U>(MASK_SELECT[splat - 1] * constant::c01);
      }
+
+     template <class T>
+     inline const u8_t * find(const u8_t *b, const u8_t * const e)
+     {
+          constexpr int N = T::width;
+          auto at = [](const mask_t x, const u8_t * const b){ if (x) return T::offset(x, b); else return size_t(N); };
+          const u8_t *const s = e - N;
+          for (; b < s; b += N)
+          {
+               const std::size_t o = at(T::find(b), b);
+               if (o < N)
+                    return b + o;
+          }
+          return s + at(T::find(s) & make_mask<1>(static_cast<std::size_t>(e - s)), s);
+     }
 }
 #endif // HTTPVO_SIMD_IMPLEMENTAION_HPP

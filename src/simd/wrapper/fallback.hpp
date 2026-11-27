@@ -22,7 +22,7 @@ namespace httpvo::simd
             return x * constant::c01;
         }
 
-        static int countzero_bitmask(const mask_t m)
+        static int countzero(const mask_t m)
         {
             return bits::countzero<uint_t>(static_cast<const uint_t>(m)) >> 3;
         }
@@ -58,33 +58,6 @@ namespace httpvo::simd
             return ((a - x) | (b + x)) & bits::andnot(constant::c80, v);
         }
 
-        uint_t _is_not_letter(const uint_t u) const noexcept
-        {
-            // :: u < 0x80
-            constexpr uint_t A = splat(0x80 + 0x40);
-            constexpr uint_t Z = splat(0x80 - 0x5b);
-
-            const  uint_t x  = u & constant::cdf; // Convert ['a' - 'z'] to ['A' - 'Z']
-            return (Z + x) | (A - x); // above Z or below A 
-        }
-
-        uint_t _is_not_number(const uint_t u) const noexcept
-        {
-            // :: u < 0x80
-            constexpr uint_t N10 = splat(0x80 - 0xa);
-
-            const uint_t x = u ^ constant::c30; // convert ['0' - '9'] to [0 - 9]
-            return       x + N10; // is greater than 9                    
-        }
-
-        uint_t _is_not_hyphen(const uint_t u) const noexcept
-        {
-            // :: u < 0x80
-            constexpr uint_t HYPHEN_NORM = splat(0x2d);
-            const uint_t to_zero = (u & constant::c7f) ^ HYPHEN_NORM; // set all hyphens to zero
-            return       to_zero + constant::c7f; // extract zero lanes
-        }
-
         template <int ALPHAONLY>
         simdv fast_not_tchar(void) const noexcept
         {
@@ -97,7 +70,8 @@ namespace httpvo::simd
 
         simdv is_not_tchar(void) const noexcept
         {
-            return 0;
+            const uint_t x = v & constant::c80; // make v < 0x80
+            return ((_is_not_letter(x) & _is_not_number(x)) & (_is_not_hyphen(x) | v)) & constant::c80;
         }
 
         template <bool INCLUDE_TAB = setup::priotize_horizontal_tab>
@@ -112,10 +86,91 @@ namespace httpvo::simd
 
             if HTTPVO_CXX17_CONSTEXPR (INCLUDE_TAB)
             {
-                 const uint_t is_htab = (x ^ constant::c09) - constant::c01;
+                 const  uint_t is_htab  = (x ^ constant::c09) - constant::c01;
                  return (out ^ is_htab) & bits::andnot(constant::c80, v); // HTAB exclude from bad chars
             }
             else return out & bits::andnot(constant::c80, v); // HTAB include in bad chars 
         }
+
+        inline static const u8_t *find_non_tchar(const u8_t *b, const u8_t * const e)
+        {
+            // find non-token characters in method/name
+            return find<not_tchar>(b, e);
+        }
+
+        inline static const u8_t *find_non_pchar(const u8_t *b, const u8_t * const e)
+        {
+            // find non-printable characters
+            return find<not_print>(b, e);
+        }
+
+        inline static const u8_t *find_non_uchar(const u8_t *b, const u8_t * const e)
+        {
+            // find non-url characters
+            return find<not_url>(b, e);
+        }
+
+        private:
+            struct Width { static constexpr int width = N; };
+
+            struct not_tchar : Width
+            {
+                must_inline static mask_t find(const u8_t *const b)
+                { return simdv(b).is_not_tchar(); }
+
+                inline static std::size_t offset(mask_t x, const u8_t * const b)
+                {
+                    for (; x; x = bits::clear_least_set_bit(x))
+                    {
+                        const std::size_t o = countzero(o);
+                        if (b[b[o]] != 3) // TODO: mask tchar table public
+                            return o;
+                    }
+                    return N;
+                }
+            };
+
+            struct not_print : Width
+            {
+                must_inline static mask_t find(const u8_t *const b)
+                { return simdv(b).is_not_print_char(); }
+                must_inline static std::size_t offset(mask_t x, const u8_t * const b=nullptr)
+                { return countzero(x); };
+            };
+
+            struct not_url : Width
+            {
+                must_inline static mask_t find(const u8_t *const b)
+                { return simdv(b).off_range<0x21, 0x7e>(); }
+                must_inline static std::size_t offset(mask_t x, const u8_t * const b=nullptr)
+                { return countzero(x); };
+            };
+
+            uint_t _is_not_letter(const uint_t u) const noexcept
+            {
+                // :: u < 0x80
+                constexpr uint_t A = splat(0x80 + 0x40);
+                constexpr uint_t Z = splat(0x80 - 0x5b);
+
+                const  uint_t x  = u & constant::cdf; // Convert ['a' - 'z'] to ['A' - 'Z']
+                return (Z + x) | (A - x); // above Z or below A 
+            }
+
+            uint_t _is_not_number(const uint_t u) const noexcept
+            {
+                // :: u < 0x80
+                constexpr uint_t N10 = splat(0x80 - 0xa);
+
+                const uint_t x = u ^ constant::c30; // convert ['0' - '9'] to [0 - 9]
+                return       x + N10; // is greater than 9                    
+            }
+
+            uint_t _is_not_hyphen(const uint_t u) const noexcept
+            {
+                // :: u < 0x80
+                constexpr uint_t HYPHEN_NORM = splat(0x2d);
+                const uint_t to_zero = (u & constant::c7f) ^ HYPHEN_NORM; // set all hyphens to zero
+                return       to_zero + constant::c7f; // extract zero lanes
+            }
     };
 } // namespace simd

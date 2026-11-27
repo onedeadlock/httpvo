@@ -167,10 +167,13 @@
 #endif
 
 #if HTTPVO_GNUC_COMPARTIBLE
-#    define noinline  __attribute__((noinline, cold))
+#    define must_inline __attribute__((always_inline)) inline
+#    define noinline    __attribute__((noinline, cold))
 #elif HTTPVO_HAVE_MSVC
-#    define noinline __declspec(noinline) 
+#    define must_inline __declspec((forceinline)) inline
+#    define noinline    __declspec(noinline) 
 #else
+#    define must_inline
 #    define noinline
 #endif
 
