@@ -58,14 +58,11 @@ namespace httpvo::simd
             return ((a - x) | (b + x)) & bits::andnot(constant::c80, v);
         }
 
-        template <int ALPHAONLY>
-        simdv fast_not_tchar(void) const noexcept
+        simdv is_not_space(void)  const noexcept
         {
-            const uint_t x = v & constant::c80; // make v < 0x80
-            if HTTPVO_CXX17_CONSTEXPR (ALPHAONLY)
-                return (_is_not_letter(x) | v) & constant::c80;
-            else 
-                return ((_is_not_letter(x) & _is_not_number(x)) & (_is_not_hyphen(x) | v)) & constant::c80;
+            constexpr uint_t SP     = splat(0x20);
+            const uint_t not_space  = ((v & constant::c7f) ^ SP) + constant::c7f;
+            return  (v | not_space) & constant::c80;
         }
 
         simdv is_not_tchar(void) const noexcept
@@ -92,30 +89,35 @@ namespace httpvo::simd
             else return out & bits::andnot(constant::c80, v); // HTAB include in bad chars 
         }
 
-        inline static const u8_t *find_non_tchar(const u8_t *b, const u8_t * const e)
+        forceinline static const u8_t *find_non_token_char(const u8_t *b, const u8_t * const e)
         {
             // find non-token characters in method/name
             return find<not_tchar>(b, e);
         }
 
-        inline static const u8_t *find_non_pchar(const u8_t *b, const u8_t * const e)
+        forceinline static const u8_t *find_non_printable_char(const u8_t *b, const u8_t * const e)
         {
             // find non-printable characters
             return find<not_print>(b, e);
         }
 
-        inline static const u8_t *find_non_uchar(const u8_t *b, const u8_t * const e)
+        forceinline static const u8_t *find_non_url_char(const u8_t *b, const u8_t * const e)
         {
             // find non-url characters
             return find<not_url>(b, e);
         }
 
+        forceinline static const u8_t * trim_space(const u8_t *b, const u8_t * const e)
+        {
+            return find<not_space>(b, e);
+        }
+
         private:
-            struct Width { static constexpr int width = N; };
+            struct Width { static constexpr size_t width = N; };
 
             struct not_tchar : Width
             {
-                must_inline static mask_t find(const u8_t *const b)
+                forceinline static mask_t find(const u8_t *const b)
                 { return simdv(b).is_not_tchar(); }
 
                 inline static std::size_t offset(mask_t x, const u8_t * const b)
@@ -123,7 +125,7 @@ namespace httpvo::simd
                     for (; x; x = bits::clear_least_set_bit(x))
                     {
                         const std::size_t o = countzero(o);
-                        if (b[b[o]] != 3) // TODO: mask tchar table public
+                        if (TCHAR_LUT[ b[o] ] != 3) // TODO: mask tchar table public
                             return o;
                     }
                     return N;
@@ -132,17 +134,25 @@ namespace httpvo::simd
 
             struct not_print : Width
             {
-                must_inline static mask_t find(const u8_t *const b)
+                forceinline static mask_t find(const u8_t *const b)
                 { return simdv(b).is_not_print_char(); }
-                must_inline static std::size_t offset(mask_t x, const u8_t * const b=nullptr)
+                forceinline static std::size_t offset(mask_t x, const u8_t * const b=nullptr)
                 { return countzero(x); };
             };
 
             struct not_url : Width
             {
-                must_inline static mask_t find(const u8_t *const b)
+                forceinline static mask_t find(const u8_t *const b)
                 { return simdv(b).off_range<0x21, 0x7e>(); }
-                must_inline static std::size_t offset(mask_t x, const u8_t * const b=nullptr)
+                forceinline static std::size_t offset(mask_t x, const u8_t * const b=nullptr)
+                { return countzero(x); };
+            };
+
+            struct not_space : Width
+            {
+                forceinline static mask_t find(const u8_t *const b)
+                { return simdv(b).is_not_space(); }
+                forceinline static std::size_t offset(mask_t x, const u8_t * const b=nullptr)
                 { return countzero(x); };
             };
 
@@ -170,7 +180,7 @@ namespace httpvo::simd
                 // :: u < 0x80
                 constexpr uint_t HYPHEN_NORM = splat(0x2d);
                 const uint_t to_zero = (u & constant::c7f) ^ HYPHEN_NORM; // set all hyphens to zero
-                return       to_zero + constant::c7f; // extract zero lanes
+                return       to_zero + constant::c7f; // set zero lanes
             }
     };
 } // namespace simd

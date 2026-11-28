@@ -167,13 +167,14 @@
 #endif
 
 #if HTTPVO_GNUC_COMPARTIBLE
-#    define must_inline __attribute__((always_inline)) inline
+#    define inline __attribute__((always_inline, flatten, artificial)) inline
+#    define forceinline inline 
 #    define noinline    __attribute__((noinline, cold))
 #elif HTTPVO_HAVE_MSVC
-#    define must_inline __declspec((forceinline)) inline
+#    define forceinline __declspec((forceinline)) inline
 #    define noinline    __declspec(noinline) 
 #else
-#    define must_inline
+#    define forceinline
 #    define noinline
 #endif
 
@@ -223,7 +224,7 @@ namespace httpvo
     using u16_t  = std::uint16_t;
     using u32_t  = std::uint32_t;
     using u64_t  = std::uint64_t;
-    using uint_t = typename std::conditional<std::numeric_limits<std::size_t>::digits < 64, u32_t, u64_t>::type;
+    using uint_t = typename std::conditional<std::numeric_limits<std::size_t>::digits < 64, u32_t, u32_t>::type;
     using mask_t = std::uint64_t;
 
     auto pass   = []{};

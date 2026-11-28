@@ -22,25 +22,6 @@ namespace httpvo::Implementation
         Delete         = '\x7f',
     };
 
-      //  3 -> name tchar; 2 -> value tchar
-    static constexpr u8_t TCHAR_LUT[256]{
-        0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 2, 2, 2,
-        2, 3, 2, 3, 3, 3, 3, 3, 2, 2, 3, 3, 2, 3, 3, 2,
-        3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 2, 2, 2, 2, 2,
-        2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
-        3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 2, 2, 3, 3,
-        3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
-        3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 3, 2, 0, 2,
-        2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
-        2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
-        2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
-        2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
-        2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
-        2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
-        2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
-        2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2};
-
     template<typename T, bool SPCONLY>
     inline T is_whitespace(const T& c)
     {
@@ -114,21 +95,11 @@ namespace httpvo::Implementation
          return (b[0] != Character::CarriageReturn) | (b[1] != Character::LineFeed);
     }
 
-    template <int X, int Y, int N=1>
-    std::size_t is_out_of_range(const u8_t *, const mask_t = constant::cff);
-
-    template<>
-    inline std::size_t is_out_of_range<0x21, 0x7e, 1>(const u8_t * const b, const mask_t)
-    {
-        return static_cast<const u8_t>(*b - 0x21) > 0x5d;
-    }
-
-    template <int X, int Y, int N>
-    inline std::size_t is_out_of_range(const u8_t * const b, const mask_t m)
+    template <int X, int Y>
+    inline std::size_t is_out_of_range(const u8_t * const b)
     {
         static_assert(X == 0x21 and Y == 0x7e);
-        const mask_t mask = simdv<N>(b).template off_range<X, Y>().to_bitmask() & m;
-        if (mask) return simdv<N>::countzero_bitmask(mask); else return N;
+        return static_cast<const u8_t>(*b - 0x21) > 0x5d;
     };
 
     inline bool is_expected_minor_version(const int minor, ReqLine& out)
@@ -154,7 +125,7 @@ namespace httpvo::Implementation
         return is_protocol<T>(LD << 8) & is_expected_minor_version(LD >> 56, out);
     }
 
-    inline std::size_t _find_of_non_tchar(const u8_t * const b, const std::size_t i, const std::size_t len)
+    inline std::size_t offset_of_non_tchar(const u8_t * const b, const std::size_t i, const std::size_t len)
     {
         std::size_t j = i;
         for (; j < len and TCHAR_LUT[b[j]] == 3; j++) pass();
@@ -162,73 +133,44 @@ namespace httpvo::Implementation
     }
 
     template<bool ALPHA>
-    inline std::size_t find_non_tchar(const u8_t * const b, const std::size_t len)
+    inline const u8_t * find_non_tchar(const u8_t * const b, const std::size_t len)
     {
         constexpr int N = simdv<>::N; 
         if (setup::optimize_for_most_case or len < N)
-            return _find_of_non_tchar(b, 0, len);
-        return size(simdv<N>::find_non_tchar(b, b + len), b);
-    }
-
-    inline std::size_t _find_bad_char_in_value(const u8_t * const b, const std::size_t i, const std::size_t len)
-    {
-        std::size_t j = i;
-        for (; j < len and TCHAR_LUT[b[j]]; j++) pass();
-        return j;
-    }
-
-    inline std::size_t find_bad_char_in_value(const u8_t * const b, const std::size_t i, const std::size_t len)
-    {
-        constexpr int N = simdv<>::N;
-        if (len < N) return _find_bad_char_in_value(b, i, len);
-        const u8_t *p = simdv<N>::find_non_pchar(b + i, b + len);
-        return size(p, b);
-    }
-
-    template<int N>
-    inline std::size_t first_non_whitespace(const u8_t * const b, const mask_t m=constant::cff)
-    {
-        constexpr mask_t ALL_WHITESPACE = simd::mask_fill<mask_t, simd::mask_width<N>(), simdv<N>::bitpos>();
-        static_assert(ALL_WHITESPACE != 0);
-        const mask_t mask = is_whitespace<simdv<N>, set::space>(simdv<N>(b)).to_bitmask() & m;
-        return simdv<N>::countzero_bitmask(~mask & ALL_WHITESPACE);
+            return b  +  offset_of_non_tchar(b, 0,  len);
+        return simdv<N>::find_non_token_char(b, b + len);
     }
 
     template <int N>
-    noinline const u8_t *_trim_whitespace(const u8_t *b, const u8_t *const end)
+    noinline const u8_t * _trim_space(const u8_t *b, const u8_t * const end)
     {
-        const u8_t *const stop = end - N;
-        for (; b < stop; b += N)
-        {
-            const std::size_t offset = first_non_whitespace<N>(b);
-            if HTTPVO_CXX17_LIKELY (offset < N)
-                return b + offset;
-        }
-        return stop + first_non_whitespace<N>(stop, simd::make_mask<set::inverse>(size(end, stop)));
+        return simdv<N>::trim_space(b, end);
     }
 
     template<>
-    noinline const u8_t * _trim_whitespace<1>(const u8_t *b, const u8_t * const end)
+    noinline const u8_t * _trim_space<1>(const u8_t *b, const u8_t * const end)
     {
-        for (; b < end and is_whitespace<u8_t, set::space>(b[0]); b++) pass();
+        for (; b < end and b[0] == Character::Space; b++) pass();
         return b;
     }
 
-     template<int N>
+    template<int N>
     inline const u8_t * trim_whitespace(const u8_t *b, const u8_t * const end)
     {
-        if HTTPVO_CXX17_LIKELY (not is_whitespace<u8_t, set::space>(b[0]))
+        if HTTPVO_CXX17_LIKELY (b[0] != Character::Space)
             return b;
         if HTTPVO_CXX17_CONSTEXPR (setup::no_multispace)
             return end;
-        else return _trim_whitespace<N>(b + 1, end);
+        if (setup::optimize_for_most_case or ((end - b) < N))
+            return  _trim_space<1>(b + 1, end);
+        else return _trim_space<N>(b + 1, end);
     }
 
     HTTPVO_START_NO_DIAGNOSE_ARRAY_BOUNDS
     template <int N>
     inline const u8_t * _find_request_url_end(const u8_t *b, const u8_t * const end)
     {
-        return simdv<N>::find_non_uchar(b, end);
+        return simdv<N>::find_non_url_char(b, end);
     }
     HTTPVO_STOP_NO_DIAGNOSE_ARRAY_BOUNDS
     
@@ -257,7 +199,7 @@ namespace httpvo::Implementation
         p = _find_request_url_end<N>(p, end);
         if HTTPVO_CXX17_UNLIKELY (p == end)
             return status::error(status::expect_bytes, p, b);
-        if HTTPVO_CXX17_UNLIKELY (not is_whitespace<u8_t, set::space>(p[0]))
+        if HTTPVO_CXX17_UNLIKELY (p[0] != Character::Space)
             return status::error(status::unexpected_char, p, b);
         p += 1;
         if HTTPVO_CXX17_UNLIKELY (p < end and setptr(p, trim_whitespace<N>(p, end)) == end)
@@ -267,12 +209,12 @@ namespace httpvo::Implementation
 
     inline status find_request_method_end(const u8_t * const b, const std::size_t len, ReqLine& out)
     {
-        const std::size_t offset = find_non_tchar<set::alpha>(b, len);
-        if HTTPVO_CXX17_UNLIKELY ((offset == 1) | (offset == len))
+        const std::size_t o = offset_of_non_tchar(b, 0, len);
+        if HTTPVO_CXX17_UNLIKELY ((o == 0) | (o == len))
             return status::error(status::expect_bytes, len);
-        if HTTPVO_CXX17_UNLIKELY (not is_whitespace<u8_t, set::space>(b[offset]))
-            return status::error(status::unexpected_char, offset);
-        return {(len - offset) < setup::req_line_min_size - 2, out.advance(offset)};
+        if HTTPVO_CXX17_UNLIKELY (b[o] != Character::Space)
+            return status::error(status::unexpected_char, o);
+        return {(len - o) < setup::req_line_min_size - 2, out.advance(o)};
     }
 
     template <int N>
@@ -318,6 +260,21 @@ namespace httpvo::Implementation
         return 0;
     }
 
+     inline std::size_t _find_bad_char_in_value(const u8_t * const b, const std::size_t i, const std::size_t len)
+    {
+        std::size_t j = i;
+        for (; j < len and TCHAR_LUT[b[j]]; j++) pass();
+        return j;
+    }
+
+    inline std::size_t find_bad_char_in_value(const u8_t * const b, const std::size_t i, const std::size_t len)
+    {
+        constexpr int N = simdv<>::N;
+        if (len < N) return _find_bad_char_in_value(b, i, len);
+        const u8_t *p = simdv<N>::find_non_printable_char(b + i, b + len);
+        return size(p, b);
+    }
+
     template <int N>
     [[nodiscard]] inline status Parse::header(u8_t *const b, header_view &out, const std::size_t run_size) noexcept
     {
@@ -355,19 +312,20 @@ namespace httpvo::Implementation
     template <>
     [[nodiscard]] inline status Parse::header<0>(u8_t *b, header_view &out, const std::size_t run_size) noexcept
     {
-        const std::size_t n_offset = find_non_tchar<false>(b, run_size);
-        if HTTPVO_CXX17_LIKELY (n_offset == run_size)
+        const u8_t  *p = find_non_tchar<false>(b, run_size);
+        size_t o = size(p, b);
+        if HTTPVO_CXX17_LIKELY ((p == b) | (o == run_size))
             return status::expect_bytes;
-        if HTTPVO_CXX17_UNLIKELY (b[n_offset] != Character::Colon)
+        if HTTPVO_CXX17_UNLIKELY (p[0] != Character::Colon)
             return status::unexpected_char;
-        out.set_name_end(n_offset, nullptr);
+        out.set_name_end(o, nullptr);
 
-        const size_t v_offset = find_bad_char_in_value(b, n_offset, run_size);
-        if (v_offset == run_size) [[unlikely]]
+        o = find_bad_char_in_value(b, o, run_size);
+        if (o == run_size) [[unlikely]]
             return status::expect_bytes;
-        if HTTPVO_CXX17_UNLIKELY (is_not_end_of_line(b + v_offset, run_size - v_offset))
+        if HTTPVO_CXX17_UNLIKELY (is_not_end_of_line(b + o, run_size - o))
             return status::unexpected_char;
-        return out.set_value_end(v_offset, reinterpret_cast<const u8_t *>(b));
+        return out.set_value_end(o, reinterpret_cast<const u8_t *>(b));
     }
 } // NAMESPACE::HTTVO
 #endif // HTTPVO_IMPLEMENTATION_SCALAR_HPP

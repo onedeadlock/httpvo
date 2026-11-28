@@ -3,6 +3,7 @@
 #include "../../include/definition.hpp"
 #include "../../include/constants.hpp"
 #include "../../include/bits.hpp"
+#include "../../include/tables.hpp"
 
 namespace httpvo::simd
 {
@@ -79,16 +80,16 @@ namespace httpvo::simd
      template <class T>
      inline const u8_t * find(const u8_t *b, const u8_t * const e)
      {
-          constexpr int N = T::width;
-          auto at = [](const mask_t x, const u8_t * const b){ if (x) return T::offset(x, b); else return size_t(N); };
-          const u8_t *const s = e - N;
-          for (; b < s; b += N)
+          // :: assumes e - b => T::width
+          if HTTPVO_CXX17_CONSTEXPR (setup::debug) assert((e - b) >= T::width);
+          const u8_t *const s = e - T::width;
+          for (; b < s; b += T::width)
           {
-               const std::size_t o = at(T::find(b), b);
-               if (o < N)
-                    return b + o;
+               const mask_t  m = T::find(b);
+               if (m) return b + T::offset(m, b);
           }
-          return s + at(T::find(s) & make_mask<1>(static_cast<std::size_t>(e - s)), s);
+          const mask_t  m = T::find(s) & make_mask<1>(static_cast<std::size_t>(e - s));
+          if (m) return s + T::offset(m, s); else return e;
      }
 }
 #endif // HTTPVO_SIMD_IMPLEMENTAION_HPP
