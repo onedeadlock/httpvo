@@ -110,9 +110,15 @@ namespace httpvo::simd
         }
 
         private:
-            struct Width { static constexpr size_t width = N; };
+            struct Common { 
+                static constexpr size_t width = N;
+                forceinline static std::size_t offset(mask_t x, const u8_t * const b=nullptr)
+                { return countzero(x); };
+                forceinline static bool ok(mask_t x, const u8_t * const b=nullptr)
+                { return 1; };
+             };
 
-            struct not_tchar : Width
+            struct not_tchar : Common
             {
                 forceinline static mask_t find(const u8_t *const b)
                 { return simdv(b).is_not_tchar(); }
@@ -129,28 +135,22 @@ namespace httpvo::simd
                 }
             };
 
-            struct non_print_char : Width
+            struct non_print_char : Common
             {
                 forceinline static mask_t find(const u8_t *const b)
                 { return simdv(b).is_not_print_char(); }
-                forceinline static std::size_t offset(mask_t x, const u8_t * const b=nullptr)
-                { return countzero(x); };
             };
 
-            struct non_url_char : Width
+            struct non_url_char : Common
             {
                 forceinline static mask_t find(const u8_t *const b)
                 { return simdv(b).off_range<0x21, 0x7e>(); }
-                forceinline static std::size_t offset(mask_t x, const u8_t * const b=nullptr)
-                { return countzero(x); };
             };
 
-            struct non_space_char : Width
+            struct non_space_char : Common
             {
                 forceinline static mask_t find(const u8_t *const b)
                 { return simdv(b).is_not_space(); }
-                forceinline static std::size_t offset(mask_t x, const u8_t * const b=nullptr)
-                { return countzero(x); };
             };
 
             uint_t _is_not_letter(const uint_t u) const noexcept

@@ -77,6 +77,12 @@ namespace httpvo::simd
           return static_cast<U>((1ULL << width) - 1) & static_cast<U>(MASK_SELECT[splat - 1] * constant::c01);
      }
 
+     template<typename T>
+     forceinline T& setvar(T& lhs, const T& rhs)
+     {
+          return lhs = rhs;
+     }
+
      template <class T>
      inline const u8_t * find(const u8_t *b, const u8_t * const e)
      {
@@ -86,7 +92,8 @@ namespace httpvo::simd
           for (; b < s; b += T::width)
           {
                const mask_t  m = T::find(b);
-               if (m) return b + T::offset(m, b);
+               size_t o;
+               if (m and T::ok(setvar<size_t>(o, T::offset(m, b)))) return b + o;
           }
           const mask_t  m = T::find(s) & make_mask<1>(static_cast<std::size_t>(e - s));
           if (m) return s + T::offset(m, s); else return e;
