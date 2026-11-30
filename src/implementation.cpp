@@ -132,26 +132,17 @@ namespace httpvo::Implementation
         return j;
     }
 
-    template<bool ALPHA>
+    template<int N>
     inline const u8_t * find_non_tchar(const u8_t * const b, const std::size_t len)
     {
-        constexpr int N = simdv<>::N; 
-        if (setup::optimize_for_most_case or len < N)
-            return b  +  offset_of_non_tchar(b, 0,  len);
+        // :: assumes len >= N
         return simdv<N>::find_non_token_char(b, b + len);
     }
 
     template <int N>
-    noinline const u8_t * _trim_space(const u8_t *b, const u8_t * const end)
+    noinline const u8_t * trim_space(const u8_t *b, const u8_t * const end)
     {
         return simdv<N>::trim_space(b, end);
-    }
-
-    template<>
-    noinline const u8_t * _trim_space<1>(const u8_t *b, const u8_t * const end)
-    {
-        for (; b < end and b[0] == Character::Space; b++) pass();
-        return b;
     }
 
     template<int N>
@@ -166,37 +157,13 @@ namespace httpvo::Implementation
         else return _trim_space<N>(b + 1, end);
     }
 
-    HTTPVO_START_NO_DIAGNOSE_ARRAY_BOUNDS
-    template <int N>
-    inline const u8_t * _find_request_url_end(const u8_t *b, const u8_t * const end)
-    {
-        return simdv<N>::find_non_url_char(b, end);
-    }
-    HTTPVO_STOP_NO_DIAGNOSE_ARRAY_BOUNDS
-    
-    template <>
-    inline const u8_t *_find_request_url_end<1>(const u8_t *b, const u8_t *const end)
-    {
-        const u8_t *const stop = reinterpret_cast<const u8_t *>(bits::align(reinterpret_cast<uintptr_t>(end), 8));
-        for (; b < stop; b += 8)
-        {
-            if (is_out_of_range<0x21, 0x7e>(b+0)){return b+0;} if (is_out_of_range<0x21, 0x7e>(b+1)){return b+1;}
-            if (is_out_of_range<0x21, 0x7e>(b+2)){return b+2;} if (is_out_of_range<0x21, 0x7e>(b+3)){return b+3;}
-            if (is_out_of_range<0x21, 0x7e>(b+4)){return b+4;} if (is_out_of_range<0x21, 0x7e>(b+5)){return b+5;}
-            if (is_out_of_range<0x21, 0x7e>(b+6)){return b+6;} if (is_out_of_range<0x21, 0x7e>(b+7)){return b+7;}
-        }
-        for (; b < end and not is_out_of_range<0x21, 0x7e>(b); b += 1)
-            pass();
-        return b;
-    }
-
     template <int N>
     inline status _find_request_url_end_main(const u8_t *b, const u8_t *p, const u8_t * const end, ReqLine& out)
     {
         p = trim_whitespace<N>(p, end);
         if HTTPVO_CXX17_UNLIKELY (p == end)
             return status::error_multispace(p, b);
-        p = _find_request_url_end<N>(p, end);
+        p = simdv<N>::find_non_url_char(p, end);
         if HTTPVO_CXX17_UNLIKELY (p == end)
             return status::error(status::expect_bytes, p, b);
         if HTTPVO_CXX17_UNLIKELY (p[0] != Character::Space)

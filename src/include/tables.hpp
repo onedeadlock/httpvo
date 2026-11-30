@@ -4,7 +4,9 @@
 
 namespace httpvo
 {
-//  3 -> name tchar; 2 -> value tchar
+    static constexpr u8_t TCHAR = 3; // name and method token characters
+    static constexpr u8_t PCHAR = 2; // value and message characters
+
     static constexpr u8_t TCHAR_LUT[256]{
         0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0,
         0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 2, 2, 2,
