@@ -22,12 +22,12 @@ namespace httpvo::Implementation
     {
     public:
         Parse(void) : at_start_line{0}, end_of_parse_marker{0} {}
-        template <int N, class Protocol>
-        status request_line(const u8_t *,  const std::size_t, ReqLine&) noexcept;
-        template<int N, class Protocol>
+        template <class T, class Protocol>
+        status request_line(const u8_t *, const std::size_t, ReqLine &) noexcept;
+        template<class T, class Protocol>
         status response_line(const u8_t *, const std::size_t, ReqLine&) noexcept;
 
-        template<int N>
+        template<class T>
         status header(u8_t *, header_view&, const std::size_t) noexcept;
         private:
         bool at_start_line;

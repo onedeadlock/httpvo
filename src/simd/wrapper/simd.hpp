@@ -7,58 +7,43 @@
 
 namespace httpvo::simd
 {
-     constexpr int VMIN = setup::neon ? 8 : std::numeric_limits<uint_t>::digits / 8; // minimum simd width
-     constexpr int VMAX = 32; // maximum simd width
+     struct simd0_tag {};
+     struct simd8_tag {};
+     struct simd16_tag{};
+     struct simd32_tag{};
 
-     template <int N=VMIN>
+     template <class T>
      struct simdv;
 
      template <class... Ts>
      struct SIMD_IMPLEMENTATION_SET{};
-
      template <bool...>
      struct BOOL_SET;
+     template <class T, class Ts = void>
+     struct IS_SIMD;
 
-      template <class T, class Ts = void>
-      struct IS_SIMD;
-
-     using SIMD_SET = SIMD_IMPLEMENTATION_SET<simdv<VMIN>, simdv<16>, simdv<32>>;
+     using SIMD_SET = SIMD_IMPLEMENTATION_SET<simdv<simd0_tag>, simdv<simd8_tag>, simdv<simd16_tag>, simdv<simd32_tag>>;
 
      template <class T>
      using REMOVE_CVREF_T = typename std::remove_cv<typename std::remove_reference<T>::type>::type;
-
      template <bool... Bs>
      using ANY_OF_T = std::integral_constant<bool, not std::is_same<BOOL_SET<false, Bs...>, BOOL_SET<Bs..., false>>::value>;
-
      template <class T, class... Ts>
      struct IS_SIMD <T, SIMD_IMPLEMENTATION_SET<Ts...>> : ANY_OF_T<std::is_same<REMOVE_CVREF_T<T>, Ts>::value...>{};
-
      template <class T>
      using is_simd = IS_SIMD<T, SIMD_SET>;
-
-     // see test/scripts/generate_shuffle_table.py for table generation and comments.
-     alignas(16) static constexpr u8_t TCHAR_CLASS_LUT[32]{
-        58, 63, 62, 63, 63, 63, 63, 63, 62, 62, 61, 21, 52, 21, 61, 28,
-        00, 00, 01, 02, 04,  8, 16, 32, 00, 00, 00, 00, 00, 00, 00, 00
-     };
-
-     // see test/scripts/generate_shuffle2_table.py for table generation and comments.
-     alignas(16) static constexpr u8_t CONTROL_CHAR_CLASS_LUT[32]{
-        002, 002, 002, 002, 002, 002, 002, 002, 002, 001, 002, 002, 002, 002, 002, 003,
-        001, 000, 127, 127, 127, 127, 127, 002, 127, 127, 127, 127, 127, 127, 127, 127,
-     };
 
      constexpr u8_t WIDTH_SELECT[8]{31, 63, 15, 0, 31};
      constexpr u8_t MASK_SELECT[8]{0xff, 0xaa, 0, 0x88, 0, 0, 0, 0x80};
 
-     template<int INVERSE>
+     template<int I>
      constexpr mask_t make_mask(const int n)
      {
           if HTTPVO_CXX17_CONSTEXPR (setup::debug)
                assert(n < std::numeric_limits<mask_t>::digits);
-          if HTTPVO_CXX17_CONSTEXPR (INVERSE)
-               return ~(constant::cff >> n);
-          else return ~(constant::cff << n);
+          if HTTPVO_CXX17_CONSTEXPR (I)
+               return ~(constant::cff >> n * 1); // TODO: n * bitpos
+          else return ~(constant::cff << n * 1);
      }
 
      template<int N>
@@ -86,8 +71,7 @@ namespace httpvo::simd
      template <class T>
      inline const u8_t * find(const u8_t *b, const u8_t * const e)
      {
-          // :: assumes e - b => T::width
-          if HTTPVO_CXX17_CONSTEXPR (setup::debug) assert((e - b) >= T::width);
+          // :: assumes e - b >= T::width
           const u8_t *const s = e - T::width;
           for (; b < s; b += T::width)
           {
@@ -98,5 +82,43 @@ namespace httpvo::simd
           const mask_t  m = T::find(s) & make_mask<1>(static_cast<std::size_t>(e - s));
           if (m) return s + T::offset(m, s); else return e;
      }
+
+     template<class T>
+     struct Common
+     {
+          static_assert(is_simd<T>() and T::N != 1);
+          struct Shared
+          {
+               static constexpr size_t width = T::N;
+               forceinline static std::size_t offset(mask_t x, const u8_t * const b=nullptr)
+               { return T::countzero(x); };
+               forceinline static bool ok(const std::size_t)
+               { return true; };
+          };
+
+          struct non_print_char : Shared
+          {
+               forceinline static mask_t find(const u8_t *const b)
+               { return T(b).is_not_print_char(); }
+          };
+
+          struct non_url_char   : Shared
+          {
+               forceinline static mask_t find(const u8_t *const b)
+               { return T(b).template off_range<0x21, 0x7e>(); }
+          };
+
+          struct non_tchar      : Shared
+          {
+               forceinline static mask_t find(const u8_t *const b)
+               { return T(b).is_not_tchar(); }
+          };
+
+          struct non_space_char : Shared
+          {
+               forceinline static mask_t find(const u8_t *const b)
+               { return T(b).is_not_space(); }
+          };
+     };
 }
 #endif // HTTPVO_SIMD_IMPLEMENTAION_HPP

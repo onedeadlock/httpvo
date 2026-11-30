@@ -14,6 +14,6 @@ inline void hello(void)
 
 int main(void)
 {
-    print<decltype(hello)>(std::move(hello));
+    print<decltype(hello)>(hello);
     return 0;
 }

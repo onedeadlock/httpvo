@@ -3,10 +3,10 @@
 namespace httpvo::simd
 {
     template <>
-    struct simdv<VMIN>
+    struct simdv<simd8_tag>
     {
         static constexpr int bitpos = 8;
-        static constexpr int N      = VMIN;
+        static constexpr int N      = 8;
 
         uint_t v;
         simdv(void) = default;
@@ -14,17 +14,7 @@ namespace httpvo::simd
         constexpr simdv(const simdv& x) : v(x.v) {}
         explicit  simdv(const void *const b) noexcept
         {
-            httpvo_memcopy(&v, b, VMIN);
-        }
-
-        static constexpr uint_t splat(const int x)
-        {
-            return x * constant::c01;
-        }
-
-        static int countzero(const mask_t m)
-        {
-            return bits::countzero<uint_t>(static_cast<const uint_t>(m)) >> 3;
+            httpvo_memcopy(&v, b, 8);
         }
 
         mask_t to_bitmask(void) const noexcept
@@ -37,15 +27,9 @@ namespace httpvo::simd
             return v;
         }
 
-        simdv operator==(const int x) const noexcept
+        static constexpr uint_t splat(const int x) noexcept
         {
-            const uint_t u = v ^ splat(x);
-            return bits::andnot(constant::c80, u | ((u & constant::c7f) + constant::c7f));
-        }
-
-        simdv operator|(const simdv &x) const noexcept
-        {
-            return v | x.v;
+            return x * constant::c01;
         }
 
         template <int A, int B>
@@ -88,72 +72,57 @@ namespace httpvo::simd
             }
             else return out & bits::andnot(constant::c80, v); // HTAB include in bad chars 
         }
-
-        forceinline static const u8_t *find_non_token_char(const u8_t *b, const u8_t * const e)
+        
+        static int countzero(const mask_t m) noexcept
         {
-            return find<not_tchar>(b, e);
+            return bits::countzero<uint_t>(static_cast<const uint_t>(m)) >> 3;
         }
 
-        forceinline static const u8_t *find_non_printable_char(const u8_t *b, const u8_t * const e)
+        static inline const u8_t *find_non_token_char(const u8_t *b, const u8_t * const e) noexcept
         {
-            return find<non_print_char>(b, e);
+            return find<common::non_tchar>(b, e);
         }
 
-        forceinline static const u8_t *find_non_url_char(const u8_t *b, const u8_t * const e)
+        static inline const u8_t *find_non_printable_char(const u8_t *b, const u8_t * const e) noexcept
         {
-            return find<non_url_char>(b, e);
+            return find<common::non_print_char>(b, e);
         }
 
-        forceinline static const u8_t * trim_space(const u8_t *b, const u8_t * const e)
+        static inline const u8_t *find_non_url_char(const u8_t *b, const u8_t * const e) noexcept
         {
-            return find<non_space_char>(b, e);
+            return find<common::non_url_char>(b, e);
+        }
+
+        static inline const u8_t * trim_space(const u8_t *b, const u8_t * const e) noexcept
+        {
+            return find<common::non_space_char>(b, e);
         }
 
         private:
-            struct Common { 
-                static constexpr size_t width = N;
-                forceinline static std::size_t offset(mask_t x, const u8_t * const b=nullptr)
-                { return countzero(x); };
-                forceinline static bool ok(mask_t x, const u8_t * const b=nullptr)
-                { return 1; };
-             };
 
-            struct not_tchar : Common
+            struct common : Common<simdv>
             {
-                forceinline static mask_t find(const u8_t *const b)
-                { return simdv(b).is_not_tchar(); }
-
-                inline static std::size_t offset(mask_t x, const u8_t * const b)
+                struct non_tchar : Shared
                 {
-                    for (; x; x = bits::clear_least_set_bit(x))
+                    forceinline static mask_t find(const u8_t *const b)
+                    { return simdv(b).is_not_tchar(); }
+                    forceinline static bool ok(const std::size_t n)
+                    { return n < N; }
+
+                    static inline std::size_t offset(mask_t x, const u8_t *const b)
                     {
-                        const std::size_t o = countzero(o);
-                        if (TCHAR_LUT[ b[o] ] != 3) // TODO: mask tchar table public
-                            return o;
+                        for (; x; x = bits::clear_least_set_bit(x))
+                        {
+                            const std::size_t o = countzero(o);
+                            if (TCHAR_LUT[ b[o] ] != 3)
+                                return o;
+                        }
+                        return N;
                     }
-                    return N;
-                }
+                };
             };
 
-            struct non_print_char : Common
-            {
-                forceinline static mask_t find(const u8_t *const b)
-                { return simdv(b).is_not_print_char(); }
-            };
-
-            struct non_url_char : Common
-            {
-                forceinline static mask_t find(const u8_t *const b)
-                { return simdv(b).off_range<0x21, 0x7e>(); }
-            };
-
-            struct non_space_char : Common
-            {
-                forceinline static mask_t find(const u8_t *const b)
-                { return simdv(b).is_not_space(); }
-            };
-
-            uint_t _is_not_letter(const uint_t u) const noexcept
+            forceinline uint_t _is_not_letter(const uint_t u) const noexcept
             {
                 // :: u < 0x80
                 constexpr uint_t A = splat(0x80 + 0x40);
@@ -163,7 +132,7 @@ namespace httpvo::simd
                 return (Z + x) | (A - x); // above Z or below A 
             }
 
-            uint_t _is_not_number(const uint_t u) const noexcept
+            forceinline uint_t _is_not_number(const uint_t u) const noexcept
             {
                 // :: u < 0x80
                 constexpr uint_t N10 = splat(0x80 - 0xa);
@@ -172,7 +141,7 @@ namespace httpvo::simd
                 return       x + N10; // is greater than 9                    
             }
 
-            uint_t _is_not_hyphen(const uint_t u) const noexcept
+            forceinline uint_t _is_not_hyphen(const uint_t u) const noexcept
             {
                 // :: u < 0x80
                 constexpr uint_t HYPHEN_NORM = splat(0x2d);

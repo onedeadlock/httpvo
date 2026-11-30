@@ -35,11 +35,6 @@ namespace httpvo::Implementation
         return static_cast<std::size_t>(e - s);
     }
 
-    inline const void *setptr(const void *lhs, const void *rhs)
-    {
-        return (lhs = rhs);
-    }
-
 #   define USH(c, n) (static_cast<u32_t>(c) << (n))
 
     inline u32_t load4(const u8_t * const b)
@@ -95,13 +90,6 @@ namespace httpvo::Implementation
          return (b[0] != Character::CarriageReturn) | (b[1] != Character::LineFeed);
     }
 
-    template <int X, int Y>
-    inline std::size_t is_out_of_range(const u8_t * const b)
-    {
-        static_assert(X == 0x21 and Y == 0x7e);
-        return static_cast<const u8_t>(*b - 0x21) > 0x5d;
-    };
-
     inline bool is_expected_minor_version(const int minor, ReqLine& out)
     {
          return (out.version = minor ^ 0x30) < 10;
@@ -132,44 +120,38 @@ namespace httpvo::Implementation
         return j;
     }
 
-    template<int N>
+    template<class T>
     inline const u8_t * find_non_tchar(const u8_t * const b, const std::size_t len)
     {
         // :: assumes len >= N
-        return simdv<N>::find_non_token_char(b, b + len);
+        return simdv<T>::find_non_token_char(b, b + len);
     }
 
-    template <int N>
-    noinline const u8_t * trim_space(const u8_t *b, const u8_t * const end)
-    {
-        return simdv<N>::trim_space(b, end);
-    }
-
-    template<int N>
-    inline const u8_t * trim_whitespace(const u8_t *b, const u8_t * const end)
+    template<class T>
+    inline const u8_t * trim_space(const u8_t *b, const u8_t * const end)
     {
         if HTTPVO_CXX17_LIKELY (b[0] != Character::Space)
             return b;
         if HTTPVO_CXX17_CONSTEXPR (setup::no_multispace)
             return end;
-        if (setup::optimize_for_most_case or ((end - b) < N))
-            return  _trim_space<1>(b + 1, end);
-        else return _trim_space<N>(b + 1, end);
+        return simdv<T>::trim_space(b, end);
     }
 
-    template <int N>
-    inline status _find_request_url_end_main(const u8_t *b, const u8_t *p, const u8_t * const end, ReqLine& out)
+    template <class T>
+    inline status find_request_url_end(const u8_t *b, const u8_t *p, const u8_t * const end, ReqLine& out)
     {
-        p = trim_whitespace<N>(p, end);
+        static_assert(is_simd<simdv<T>>());
+        // :: assumes end - b >= T::N
+        p = trim_space<T>(p, end);
         if HTTPVO_CXX17_UNLIKELY (p == end)
             return status::error_multispace(p, b);
-        p = simdv<N>::find_non_url_char(p, end);
+        p = simdv<T>::find_non_url_char(p, end);
         if HTTPVO_CXX17_UNLIKELY (p == end)
             return status::error(status::expect_bytes, p, b);
         if HTTPVO_CXX17_UNLIKELY (p[0] != Character::Space)
             return status::error(status::unexpected_char, p, b);
         p += 1;
-        if HTTPVO_CXX17_UNLIKELY (p < end and setptr(p, trim_whitespace<N>(p, end)) == end)
+        if HTTPVO_CXX17_UNLIKELY (p < end and setvar(p, trim_space<T>(p, end)) == end)
             return status::error_multispace(p, b);
         return {size(end, p) < (setup::req_line_min_size - 4), out.advance(size(p, b))};
     }
@@ -184,20 +166,7 @@ namespace httpvo::Implementation
         return {(len - o) < setup::req_line_min_size - 2, out.advance(o)};
     }
 
-    template <int N>
-    inline status find_request_url_end(const u8_t * const b, const u8_t *p, const u8_t *end, ReqLine& out)
-    {
-        if HTTPVO_CXX17_CONSTEXPR (setup::no_vectorize)
-            return _find_request_url_end_main<1>(b, p, end, out);
-        else
-        {
-            if HTTPVO_CXX17_LIKELY ((end - p) >= N)
-                return _find_request_url_end_main<N>(b, p, end, out);
-            return _find_request_url_end_main<1>(b, p, end, out);
-        }
-    }
-
-    template<int N>
+    template<class T>
     [[nodiscard]] inline status end_of_method_and_url(const u8_t *b, const std::size_t run_size, ReqLine& out) noexcept
     {
         if (run_size < setup::req_line_min_size)
@@ -206,13 +175,13 @@ namespace httpvo::Implementation
         if HTTPVO_CXX17_UNLIKELY (end_of_method != 0)
             return end_of_method;
         const  std::size_t o = end_of_method.offset + 1;
-        return find_request_url_end<N>(b, b + o, b + run_size, out);
+        return find_request_url_end<T>(b, b + o, b + run_size, out);
     }
 
-    template<int N, class Protocol=Http_Protocol>
+    template<class T, class Protocol=Http_Protocol>
     [[nodiscard]] inline status Parse::request_line(const u8_t *b, const std::size_t run_size, ReqLine& out) noexcept
     {
-        const status end_of_mth_url = end_of_method_and_url<N>(b, run_size, out);
+        const status end_of_mth_url = end_of_method_and_url<T>(b, run_size, out);
         if HTTPVO_CXX17_UNLIKELY (end_of_mth_url != 0)
             return end_of_mth_url;
         const std::size_t o = end_of_mth_url.offset;
@@ -221,11 +190,13 @@ namespace httpvo::Implementation
         return {0, o + 10};
     }
 
+    #if 0
     template<int N, class Protocol=Http_Protocol>
     [[nodiscard]] inline status Parse::response_line(const u8_t *b, const std::size_t run_size, ReqLine& out) noexcept
     {
         return 0;
     }
+
 
      inline std::size_t _find_bad_char_in_value(const u8_t * const b, const std::size_t i, const std::size_t len)
     {
@@ -294,5 +265,6 @@ namespace httpvo::Implementation
             return status::unexpected_char;
         return out.set_value_end(o, reinterpret_cast<const u8_t *>(b));
     }
+    #endif
 } // NAMESPACE::HTTVO
 #endif // HTTPVO_IMPLEMENTATION_SCALAR_HPP

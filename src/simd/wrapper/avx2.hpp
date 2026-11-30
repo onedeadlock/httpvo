@@ -5,10 +5,10 @@
 namespace httpvo::simd
 {
     template<>
-    struct simdv<32>
+    struct simdv<simd32_tag>
     {
         static constexpr int bitpos = 1;
-        static constexpr int N = 32;
+        static constexpr int N      = 32;
 
         __m256i v;
 
@@ -80,58 +80,26 @@ namespace httpvo::simd
 
         forceinline static const u8_t *find_non_token_char(const u8_t *b, const u8_t * const e)
         {
-            return find<not_tchar>(b, e);
+            return find<common::non_tchar>(b, e);
         }
 
         forceinline static const u8_t *find_non_printable_char(const u8_t *b, const u8_t * const e)
         {
-            return find<not_print>(b, e);
+            return find<common::non_print_char>(b, e);
         }
 
         forceinline static const u8_t *find_non_url_char(const u8_t *b, const u8_t * const e)
         {
-            return find<not_url>(b, e);
+            return find<common::non_url_char>(b, e);
         }
 
         forceinline static const u8_t * trim_space(const u8_t *b, const u8_t * const e)
         {
-            return find<not_space>(b, e);
+            return find<common::non_space_char>(b, e);
         }
 
         private:
-            struct Width { static constexpr size_t width = N; };
-
-            struct not_tchar : Width
-            {
-                forceinline static mask_t find(const u8_t *const b)
-                { return simdv(b).is_not_tchar(); }
-                forceinline static std::size_t offset(mask_t x, const u8_t * const b)
-                { return countzero(x); }
-            };
-
-            struct not_print : Width
-            {
-                forceinline static mask_t find(const u8_t *const b)
-                { return simdv(b).is_not_print_char(); }
-                forceinline static std::size_t offset(mask_t x, const u8_t * const b=nullptr)
-                { return countzero(x); };
-            };
-
-            struct not_url : Width
-            {
-                forceinline static mask_t find(const u8_t *const b)
-                { return simdv(b).off_range<0x21, 0x7e>(); }
-                forceinline static std::size_t offset(mask_t x, const u8_t * const b=nullptr)
-                { return countzero(x); };
-            };
-
-            struct not_space : Width
-            {
-                forceinline static mask_t find(const u8_t *const b)
-                { return simdv(b).is_not_space(); }
-                forceinline static std::size_t offset(mask_t x, const u8_t * const b=nullptr)
-                { return countzero(x); };
-            };
+            struct common : Common<simdv>{};
     };
 }
 #endif // HTTPVO_SIMD_WESTMERE_HPP

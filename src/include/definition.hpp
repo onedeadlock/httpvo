@@ -26,6 +26,8 @@
 #    define HTTPVO_ARCH_X64 0
 #endif
 
+#define HTTPVO_HAVE_NATIVE_INT64 1 // TODO: native 64bit registers
+
 #if defined(__GNUC__) && !defined(__clang__)
 #    define HTTPVO_HAVE_GNUC __GNUC__
 #else
@@ -224,7 +226,7 @@ namespace httpvo
     using u16_t  = std::uint16_t;
     using u32_t  = std::uint32_t;
     using u64_t  = std::uint64_t;
-    using uint_t = typename std::conditional<std::numeric_limits<std::size_t>::digits < 64, u32_t, u32_t>::type;
+    using uint_t = typename std::conditional<std::numeric_limits<std::size_t>::digits < 64, u32_t, u64_t>::type;
     using mask_t = std::uint64_t;
 
     auto pass   = []{};
