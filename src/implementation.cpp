@@ -113,13 +113,6 @@ namespace httpvo::Implementation
         return is_protocol<T>(LD << 8) & is_expected_minor_version(LD >> 56, out);
     }
 
-    inline std::size_t offset_of_non_tchar(const u8_t * const b, const std::size_t i, const std::size_t len)
-    {
-        std::size_t j = i;
-        for (; j < len and TCHAR_LUT[b[j]] == 3; j++) pass();
-        return j;
-    }
-
     template<class T>
     inline const u8_t * find_non_tchar(const u8_t * const b, const std::size_t len)
     {
@@ -128,7 +121,7 @@ namespace httpvo::Implementation
     }
 
     template<class T>
-    inline const u8_t * trim_space(const u8_t *b, const u8_t * const end)
+    const u8_t * trim_space(const u8_t *b, const u8_t * const end)
     {
         if HTTPVO_CXX17_LIKELY (b[0] != Character::Space)
             return b;
@@ -138,7 +131,7 @@ namespace httpvo::Implementation
     }
 
     template <class T>
-    inline status find_request_url_end(const u8_t *b, const u8_t *p, const u8_t * const end, ReqLine& out)
+    inline status scan_url(const u8_t *b, const u8_t *p, const u8_t * const end, ReqLine& out)
     {
         static_assert(is_simd<simdv<T>>());
         // :: assumes end - b >= T::N
@@ -148,7 +141,7 @@ namespace httpvo::Implementation
         p = simdv<T>::find_non_url_char(p, end);
         if HTTPVO_CXX17_UNLIKELY (p == end)
             return status::error(status::expect_bytes, p, b);
-        if HTTPVO_CXX17_UNLIKELY (p[0] != Character::Space)
+        if HTTPVO_CXX17_UNLIKELY ( p[0] != Character::Space )
             return status::error(status::unexpected_char, p, b);
         p += 1;
         if HTTPVO_CXX17_UNLIKELY (p < end and setvar(p, trim_space<T>(p, end)) == end)
@@ -156,9 +149,28 @@ namespace httpvo::Implementation
         return {size(end, p) < (setup::req_line_min_size - 4), out.advance(size(p, b))};
     }
 
+    noinline status scan_url_s(const u8_t *b, const u8_t *p, const u8_t * const end, ReqLine& out)
+    {
+        return scan_url<scalar>(b, p, end, out);
+    }
+
+    template <class T>
+    inline status find_request_url_end(const u8_t *b, const size_t pos, const size_t len, ReqLine& out)
+    {
+        const u8_t *p = b + pos, * const e = b + len;
+
+        if (len < T::N)
+        {
+            scan_url_s(b, p, e, out);
+        }
+
+        return scan_url<T>(b, p, e, out);
+    }
+
     inline status find_request_method_end(const u8_t * const b, const std::size_t len, ReqLine& out)
     {
-        const std::size_t o = offset_of_non_tchar(b, 0, len);
+        std::size_t o = 0;
+        for (; o < len and TCHAR_LUT[ b[o] ] == TCHAR; o++) pass();
         if HTTPVO_CXX17_UNLIKELY ((o == 0) | (o == len))
             return status::error(status::expect_bytes, len);
         if HTTPVO_CXX17_UNLIKELY (b[o] != Character::Space)
@@ -174,8 +186,7 @@ namespace httpvo::Implementation
         const status end_of_method = find_request_method_end(b, run_size, out);
         if HTTPVO_CXX17_UNLIKELY (end_of_method != 0)
             return end_of_method;
-        const  std::size_t o = end_of_method.offset + 1;
-        return find_request_url_end<T>(b, b + o, b + run_size, out);
+        return find_request_url_end<T>(b, end_of_method.offset + 1, run_size, out);
     }
 
     template<class T, class Protocol=Http_Protocol>

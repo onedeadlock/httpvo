@@ -31,11 +31,11 @@ namespace httpvo
                 return  {status::bad_whitespace, offset};
             else return {status::expect_bytes,   offset};
         }
-    
-       static status error(const int status, const std::size_t offset)
-       {
-           return {status, offset};
-       }
+
+        static status error(const int status, const std::size_t offset)
+        {
+            return {status, offset};
+        }
 
        static status error(const int status, const u8_t * const e, const u8_t * const s)
        {

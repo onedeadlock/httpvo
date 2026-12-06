@@ -26,7 +26,7 @@ namespace httpvo::simd
             return find<non_print_char>(b, e);
         }
 
-        static const u8_t * trim_space(const u8_t *b, const u8_t * const e)
+        static inline const u8_t * trim_space(const u8_t *b, const u8_t * const e)
         {
             for (; b < e and b[0] == 0x20; b++) pass();
             return b;

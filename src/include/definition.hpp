@@ -169,8 +169,7 @@
 #endif
 
 #if HTTPVO_GNUC_COMPARTIBLE
-#    define inline __attribute__((always_inline, flatten, artificial)) inline
-#    define forceinline inline 
+#    define forceinline __attribute__((always_inline, flatten, artificial)) inline 
 #    define noinline    __attribute__((noinline, cold))
 #elif HTTPVO_HAVE_MSVC
 #    define forceinline __declspec((forceinline)) inline

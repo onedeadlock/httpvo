@@ -7,10 +7,15 @@
 
 namespace httpvo::simd
 {
-     struct simd0_tag {};
-     struct simd8_tag {};
-     struct simd16_tag{};
-     struct simd32_tag{};
+     template<int W>
+     struct Width { static constexpr int N = W; };
+
+     struct simd0_tag  : Width<1> {};
+     struct simd8_tag  : Width<8> {};
+     struct simd16_tag : Width<16>{};
+     struct simd32_tag : Width<32>{};
+
+     using scalar = simd0_tag;
 
      template <class T>
      struct simdv;
@@ -34,23 +39,29 @@ namespace httpvo::simd
      using is_simd = IS_SIMD<T, SIMD_SET>;
 
      constexpr u8_t WIDTH_SELECT[8]{31, 63, 15, 0, 31};
-     constexpr u8_t MASK_SELECT[8]{0xff, 0xaa, 0, 0x88, 0, 0, 0, 0x80};
+     constexpr u8_t MASK_SELECT [8]{0xff, 0xaa, 0, 0x88, 0, 0, 0, 0x80};
 
-     template<int I>
+     template<int I, int N>
      constexpr mask_t make_mask(const int n)
      {
-          if HTTPVO_CXX17_CONSTEXPR (setup::debug)
-               assert(n < std::numeric_limits<mask_t>::digits);
+          // unset high n bits
           if HTTPVO_CXX17_CONSTEXPR (I)
-               return ~(constant::cff >> n * 1); // TODO: n * bitpos
-          else return ~(constant::cff << n * 1);
+               return constant::cff >> n * N;
+          // unset low n bits
+          else return constant::cff << n * N;
      }
 
      template<int N>
      constexpr int mask_width(void)
      {
-          static_assert(N and bits::is_power_of_two(N));
+          static_assert(N > 0 and N <= 64 and bits::is_power_of_two(N));
           return static_cast<int>(WIDTH_SELECT[N >> 3]);
+     }
+
+     template<int N>
+     constexpr int mask_nwidth(void)
+     {
+          return (mask_width<N>() + 1) >> 3;
      }
 
      template <typename T, T width, T splat>
@@ -59,7 +70,7 @@ namespace httpvo::simd
           static_assert(std::is_integral<T>() and not std::is_same<T, bool>());
           // fill & mask
           using U = typename std::make_unsigned<T>::type;
-          return static_cast<U>((1ULL << width) - 1) & static_cast<U>(MASK_SELECT[splat - 1] * constant::c01);
+          return static_cast<U>((1ULL << mask_width<width>()) - 1) & static_cast<U>(MASK_SELECT[splat - 1] * constant::c01);
      }
 
      template<typename T>
@@ -71,16 +82,21 @@ namespace httpvo::simd
      template <class T>
      inline const u8_t * find(const u8_t *b, const u8_t * const e)
      {
+          auto ok = [](const mask_t m, const u8_t * const b, size_t& o)
+          { return m and T::ok(setvar<size_t>(o, T::offset(m, b))); };
           // :: assumes e - b >= T::width
-          const u8_t *const s = e - T::width;
+          const u8_t * const s = e - T::width;
+          size_t o = 0;
           for (; b < s; b += T::width)
           {
-               const mask_t  m = T::find(b);
-               size_t o;
-               if (m and T::ok(setvar<size_t>(o, T::offset(m, b)))) return b + o;
+               if (ok(T::find(b), b, o))
+                    return b + o;
           }
-          const mask_t  m = T::find(s) & make_mask<1>(static_cast<std::size_t>(e - s));
-          if (m) return s + T::offset(m, s); else return e;
+          // We have T::width bytes here. We mask it to prevent failure overlapped read from the loop or elsewhere.
+          const mask_t m = T::find(s) & make_mask<0, mask_nwidth<T::width>()>(static_cast<std::size_t>(b - s));
+          if (ok(m, s, o))
+               return s + o;
+          else return e;
      }
 
      template<class T>
