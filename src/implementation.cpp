@@ -138,15 +138,18 @@ namespace httpvo::Implementation
         p = trim_space<T>(p, end);
         if HTTPVO_CXX17_UNLIKELY (p == end)
             return status::error_multispace(p, b);
+
         p = simdv<T>::find_non_url_char(p, end);
         if HTTPVO_CXX17_UNLIKELY (p == end)
             return status::error(status::expect_bytes, p, b);
+
         if HTTPVO_CXX17_UNLIKELY ( p[0] != Character::Space )
             return status::error(status::unexpected_char, p, b);
         p += 1;
         if HTTPVO_CXX17_UNLIKELY (p < end and setvar(p, trim_space<T>(p, end)) == end)
             return status::error_multispace(p, b);
-        return {size(end, p) < (setup::req_line_min_size - 4), out.advance(size(p, b))};
+            
+        return {size(end, p) < (setup::req_line_min_size - 4), out.seturl(size(p, b))};
     }
 
     noinline status scan_url_s(const u8_t *b, const u8_t *p, const u8_t * const end, ReqLine& out)
@@ -159,7 +162,7 @@ namespace httpvo::Implementation
     {
         const u8_t *p = b + pos, * const e = b + len;
 
-        if (len < T::N)
+        if (len < T::width)
         {
             scan_url_s(b, p, e, out);
         }
@@ -175,7 +178,7 @@ namespace httpvo::Implementation
             return status::error(status::expect_bytes, len);
         if HTTPVO_CXX17_UNLIKELY (b[o] != Character::Space)
             return status::error(status::unexpected_char, o);
-        return {(len - o) < setup::req_line_min_size - 2, out.advance(o)};
+        return {(len - o) < setup::req_line_min_size - 2, out.setmethod(o)};
     }
 
     template<class T>

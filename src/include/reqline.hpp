@@ -6,27 +6,16 @@ namespace httpvo
 {
     struct ReqLine
     {
-        std::size_t req[2];
-        u8_t i, version;
-
-
-        inline void reset(void)
-        {
-            req[0] = req[1] = i = version = 0;
-        }
-
-        inline std::size_t advance(const std::size_t len)
-        {
-             if HTTPVO_CXX17_CONSTEXPR (setup::debug)
-                assert(1); // TODO
-            req[i++] += len;
-            return len;
-        }
-
-        inline int minor_version(void)
-        {
-            return version;
-        }
+        std::size_t method, url; // or message
+        u8_t stat, version;
+        std::size_t setmethod(const std::size_t len)
+        { return method = len; }
+        std::size_t seturl(const std::size_t len)
+        { return url = len; }
+        std::size_t setmessage(const std::size_t len)
+        { return seturl(len); }
+        int minor_version(void)
+        { return version; }
     };
 }
 

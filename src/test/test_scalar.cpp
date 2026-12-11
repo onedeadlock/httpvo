@@ -12,14 +12,13 @@ static void BM_speed_test_1(benchmark::State& state)
 
     for (auto _ : state)
     {
-        auto status = parser.request_line<simd::simd32_tag>(reinterpret_cast<uint8_t *>(request), len, req);
+        auto status = parser.request_line<simd::simd16_tag>(reinterpret_cast<uint8_t *>(request), len, req);
         if (status != 0)
         {
             std::cout << status.stat << ' ' << status.offset << std::endl;
             exit(-1);
         }
         benchmark::DoNotOptimize(status);
-        req.reset();
     }
 }
 
