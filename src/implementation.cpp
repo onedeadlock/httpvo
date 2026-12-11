@@ -30,7 +30,7 @@ namespace httpvo::Implementation
         else return (c == Character::Space) | (c == Character::HorizontalTab);
     }
 
-    inline std::size_t size(const u8_t * const e, const u8_t * const s)
+    inline std::size_t offset(const u8_t * const e, const u8_t * const s)
     {
         return static_cast<std::size_t>(e - s);
     }
@@ -83,7 +83,7 @@ namespace httpvo::Implementation
     inline int Parse::is_not_end_of_line(const u8_t * const b, const std::size_t rem) noexcept
     {
         // :: assume rem >= 2
-        if HTTPVO_CXX17_CONSTEXPR (setup::end_of_line_is_line_feed)
+        if HTTPVO_CXX17_CONSTEXPR (setup::accept_line_feed)
             pass(); // TODO
         if HTTPVO_CXX17_LIKELY (rem > 3)
             return not end_of_parse(b);
@@ -120,14 +120,18 @@ namespace httpvo::Implementation
         return simdv<T>::find_non_token_char(b, b + len);
     }
 
-    template<class T>
+    template<class T, int BYPASS=0>
     const u8_t * trim_space(const u8_t *b, const u8_t * const end)
     {
         if HTTPVO_CXX17_LIKELY (b[0] != Character::Space)
             return b;
-        if HTTPVO_CXX17_CONSTEXPR (setup::no_multispace)
-            return end;
-        return simdv<T>::trim_space(b, end);
+
+        if HTTPVO_CXX17_CONSTEXPR (setup::allow_multispace or BYPASS)
+        {
+            return simdv<T>::trim_space(b, end);
+        }
+        // failed. No space character is expected.
+        return end;
     }
 
     template <class T>
@@ -137,19 +141,19 @@ namespace httpvo::Implementation
         // :: assumes end - b >= T::N
         p = trim_space<T>(p, end);
         if HTTPVO_CXX17_UNLIKELY (p == end)
-            return status::error_multispace(p, b);
+            return status::multispace(p, b);
 
         p = simdv<T>::find_non_url_char(p, end);
         if HTTPVO_CXX17_UNLIKELY (p == end)
-            return status::error(status::expect_bytes, p, b);
+            return status::partial(p, b);
 
         if HTTPVO_CXX17_UNLIKELY ( p[0] != Character::Space )
-            return status::error(status::unexpected_char, p, b);
+            return status::unexpected_char(p, b);
         p += 1;
         if HTTPVO_CXX17_UNLIKELY (p < end and setvar(p, trim_space<T>(p, end)) == end)
-            return status::error_multispace(p, b);
-            
-        return {size(end, p) < (setup::req_line_min_size - 4), out.seturl(size(p, b))};
+            return status::multispace(p, b);
+
+        return {offset(end, p) < (setup::req_line_min_size - 4), out.seturl(offset(p, b))};
     }
 
     noinline status scan_url_s(const u8_t *b, const u8_t *p, const u8_t * const end, ReqLine& out)
@@ -175,9 +179,9 @@ namespace httpvo::Implementation
         std::size_t o = 0;
         for (; o < len and TCHAR_LUT[ b[o] ] == TCHAR; o++) pass();
         if HTTPVO_CXX17_UNLIKELY ((o == 0) | (o == len))
-            return status::error(status::expect_bytes, len);
+            return status::partial(len); // TODO
         if HTTPVO_CXX17_UNLIKELY (b[o] != Character::Space)
-            return status::error(status::unexpected_char, o);
+            return status::unexpected_char(o);
         return {(len - o) < setup::req_line_min_size - 2, out.setmethod(o)};
     }
 
@@ -185,7 +189,7 @@ namespace httpvo::Implementation
     [[nodiscard]] inline status end_of_method_and_url(const u8_t *b, const std::size_t run_size, ReqLine& out) noexcept
     {
         if (run_size < setup::req_line_min_size)
-            return status::error(status::expect_bytes, run_size);
+            return status::partial(run_size);
         const status end_of_method = find_request_method_end(b, run_size, out);
         if HTTPVO_CXX17_UNLIKELY (end_of_method != 0)
             return end_of_method;
@@ -200,7 +204,7 @@ namespace httpvo::Implementation
             return end_of_mth_url;
         const std::size_t o = end_of_mth_url.offset;
         if HTTPVO_CXX17_UNLIKELY (set_version<Protocol>(b + o, out) == status::unrecognized or is_not_end_of_line(b + (o + 8), run_size - (o + 8)))
-            return status::error(status::unexpected_error, o);
+            return status::unexpected_char(o);
         return {0, o + 10};
     }
 

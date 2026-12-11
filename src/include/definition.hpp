@@ -247,10 +247,10 @@ namespace httpvo
         constexpr u8_t http = 8;
 
         constexpr bool debug             = HTTPVO_DEBUG;
-        constexpr bool no_multispace     = HTTPVO_NO_MULTI_WSP;
+        constexpr bool allow_multispace  = HTTPVO_NO_MULTI_WSP;
         constexpr bool no_leading_space  = HTTPVO_NO_LEADING_WSP;
         constexpr bool no_vectorize      = HTTPVO_NO_VECTORIZE;
-        constexpr bool end_of_line_is_line_feed = HTTPVO_ALLOW_EOL_AS_LINEFEED;
+        constexpr bool accept_line_feed  = HTTPVO_ALLOW_EOL_AS_LINEFEED;
         constexpr bool optimize_for_most_case  = HTTPVO_OPTIMIZE_FOR_MOST_CASE;
         constexpr bool priotize_horizontal_tab = HTTPVO_PRIOTIZE_HTAB;
 
